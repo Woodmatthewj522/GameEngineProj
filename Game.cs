@@ -45,8 +45,8 @@ namespace MyRPGEngine
         // -------------------------------------------------------
         // Constructor
         // -------------------------------------------------------
-        public Game(GameWindowSettings gameWindowSettings, NativeWindowSettings nativeWindowSettings)
-            : base(gameWindowSettings, nativeWindowSettings)
+    public Game(GameWindowSettings gws, NativeWindowSettings nws)
+        : base(gws, nws)
         {
             // Center the window on screen (like pygame.display.set_caption doesn't move it,
             // but this is a nice touch)
