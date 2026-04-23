@@ -1,203 +1,153 @@
-// ============================================================
-// Game.cs  —  The Game Window & Main Loop
-// ============================================================
-// PYGAME EQUIVALENT:  Your Game class with the while loop inside run()
-//
-// In Pygame your loop looked like:
-//
-//   def run(self):
-//       while self.running:
-//           dt = self.clock.tick(60) / 1000
-//           self.handle_events()
-//           self.update(dt)
-//           self.draw()
-//           pygame.display.flip()
-//
-// OpenTK does the same thing but splits it into three override methods:
-//   OnLoad()         →  your __init__ / setup code
-//   OnUpdateFrame()  →  your update(dt)
-//   OnRenderFrame()  →  your draw() + display.flip()
-//   OnUnload()       →  your cleanup
-//
-// OpenTK calls these for you automatically in its own internal loop.
-// ============================================================
-
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
-namespace MyRPGEngine
+namespace MyRPGEngine;
+
+public class Game : GameWindow
 {
-    public class Game : GameWindow
-    {
-        // -------------------------------------------------------
-        // Fields — things that exist for the life of the game
-        // -------------------------------------------------------
+    // -------------------------------------------------------
+    // Core Systems
+    // -------------------------------------------------------
+    private Renderer _renderer = null!;
+    private InputManager _input = new InputManager();
 
-        private Shader _shader = null!;      // Our GPU program (replaces pygame's drawing functions)
-        private Triangle _triangle = null!;  // The thing we'll draw
+    // -------------------------------------------------------
+    // Game State
+    // -------------------------------------------------------
+    private Vector2 _playerPos = new Vector2(200, 200);
+    private float _playerSpeed = 220f;
 
-        // Track time ourselves too, just like pygame's clock
-        private double _totalTime = 0.0;
+    private float _playerHealth = 75f;
+    private float _playerMaxHealth = 100f;
 
-        // -------------------------------------------------------
-        // Constructor
-        // -------------------------------------------------------
+    private double _totalTime = 0;
+
+    // -------------------------------------------------------
+    // Constructor
+    // -------------------------------------------------------
     public Game(GameWindowSettings gws, NativeWindowSettings nws)
         : base(gws, nws)
-        {
-            // Center the window on screen (like pygame.display.set_caption doesn't move it,
-            // but this is a nice touch)
-            CenterWindow();
-        }
+    {
+        CenterWindow();
+    }
 
-        // -------------------------------------------------------
-        // OnLoad  —  runs ONCE when the window first opens
-        // PYGAME EQUIVALENT:  __init__ / your setup code before the loop
-        // -------------------------------------------------------
-        protected override void OnLoad()
-        {
-            base.OnLoad();
+    // -------------------------------------------------------
+    // OnLoad
+    // -------------------------------------------------------
+    protected override void OnLoad()
+    {
+        base.OnLoad();
 
-            // Set the background clear color (like screen.fill((20, 20, 30)) in pygame)
-            GL.ClearColor(0.1f, 0.1f, 0.15f, 1.0f);
+        GL.ClearColor(0.08f, 0.08f, 0.12f, 1f);
 
-            // Load our shader program (the GPU programs that control rendering)
-            // Think of shaders as the "drawing rulebook" you hand to the GPU
-            _shader = new Shader(VertexShaderSource, FragmentShaderSource);
+        _renderer = new Renderer(Size.X, Size.Y);
 
-            // Create the triangle geometry and upload it to the GPU
-            _triangle = new Triangle();
+        Console.WriteLine("Game started — WASD to move, ESC to quit");
+    }
 
-            Console.WriteLine("Game loaded. Press ESC to quit.");
-        }
+    // -------------------------------------------------------
+    // Update (Logic)
+    // -------------------------------------------------------
+    protected override void OnUpdateFrame(FrameEventArgs args)
+    {
+        base.OnUpdateFrame(args);
 
-        // -------------------------------------------------------
-        // OnUpdateFrame  —  runs every frame, for LOGIC only
-        // PYGAME EQUIVALENT:  update(dt)
-        //
-        // args.Time is your delta time in seconds — same as:
-        //   dt = clock.tick(60) / 1000.0  in pygame
-        // -------------------------------------------------------
-        protected override void OnUpdateFrame(FrameEventArgs args)
-        {
-            base.OnUpdateFrame(args);
+        float dt = (float)args.Time;
+        _totalTime += dt;
 
-            double dt = args.Time;     // Delta time in seconds (e.g. 0.016 for 60fps)
-            _totalTime += dt;
+        _input.Update(KeyboardState, MouseState);
 
-            // ---- Input handling ----
-            // PYGAME EQUIVALENT:
-            //   for event in pygame.event.get():
-            //       if event.type == pygame.QUIT: ...
-            //   keys = pygame.key.get_pressed()
-            //   if keys[pygame.K_ESCAPE]: ...
+        if (_input.IsKeyDown(Keys.Escape))
+            Close();
 
-            var keyboard = KeyboardState;  // snapshot of current keyboard state
+        // ---------------- Movement ----------------
+        Vector2 dir = Vector2.Zero;
 
-            if (keyboard.IsKeyDown(Keys.Escape))
-            {
-                Close();  // like pygame.quit() + sys.exit()
-            }
+        if (_input.IsKeyDown(Keys.W)) dir.Y -= 1;
+        if (_input.IsKeyDown(Keys.S)) dir.Y += 1;
+        if (_input.IsKeyDown(Keys.A)) dir.X -= 1;
+        if (_input.IsKeyDown(Keys.D)) dir.X += 1;
 
-            // ---- Update your game objects here ----
-            // e.g.: _player.Update(dt);
-            //       _enemies.ForEach(e => e.Update(dt));
-        }
+        if (dir.LengthSquared > 0)
+            dir = dir.Normalized();
 
-        // -------------------------------------------------------
-        // OnRenderFrame  —  runs every frame, for DRAWING only
-        // PYGAME EQUIVALENT:  draw() + pygame.display.flip()
-        // -------------------------------------------------------
-        protected override void OnRenderFrame(FrameEventArgs args)
-        {
-            base.OnRenderFrame(args);
+        _playerPos += dir * _playerSpeed * dt;
 
-            // Clear the screen — like screen.fill((20, 20, 30)) at the start of draw()
-            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+    }
+    // -------------------------------------------------------
+    // Render
+    // -------------------------------------------------------
+    protected override void OnRenderFrame(FrameEventArgs args)
+    {
+        base.OnRenderFrame(args);
 
-            // ---- Draw your game objects here ----
-            _shader.Use();                  // "activate" our shader program
-            _triangle.Draw();               // issue the draw call
+        GL.Clear(ClearBufferMask.ColorBufferBit);
 
-            // Swap the back buffer to the screen
-            // PYGAME EQUIVALENT:  pygame.display.flip()
-            SwapBuffers();
-        }
+        _renderer.Begin();
 
-        // -------------------------------------------------------
-        // OnResize  —  called when the window is resized
-        // -------------------------------------------------------
-        protected override void OnResize(ResizeEventArgs e)
-        {
-            base.OnResize(e);
+        // ---------------- Player ----------------
+        _renderer.DrawRect(
+            _playerPos.X,
+            _playerPos.Y,
+            50, 50,
+            new float[] { 0.2f, 0.8f, 1.0f, 1f }
+        );
+        _renderer.DrawRectOutline(
+            _playerPos.X,
+            _playerPos.Y,
+            50, 50,
+            new float[] { 0f, 0f, 0f, 1f },
+            2f
+        );
 
-            // Tell OpenGL the new viewport dimensions
-            // (In pygame this was mostly automatic)
-            GL.Viewport(0, 0, e.Width, e.Height);
-        }
+        // ---------------- UI ----------------
+        _renderer.DrawText(
+            "My RPG Engine",
+            10, 10,
+            new float[] { 1f, 1f, 1f, 1f },
+            2f
+        );
 
-        // -------------------------------------------------------
-        // OnUnload  —  runs when the window closes
-        // PYGAME EQUIVALENT:  pygame.quit()
-        // -------------------------------------------------------
-        protected override void OnUnload()
-        {
-            _triangle.Dispose();
-            _shader.Dispose();
-            base.OnUnload();
-        }
+        _renderer.DrawText(
+            $"Pos: {(int)_playerPos.X}, {(int)_playerPos.Y}",
+            10, 40,
+            new float[] { 1f, 1f, 0f, 1f }
+        );
 
-        // ============================================================
-        // SHADERS — the GPU programs
-        // ============================================================
-        // In pygame, the library handled all drawing internally.
-        // In OpenGL YOU write the GPU code. These are written in GLSL,
-        // a C-like language that runs on the GPU.
-        //
-        // There are always (at minimum) two shaders:
-        //
-        //  VERTEX SHADER   — runs once per vertex (corner of a shape)
-        //                    decides WHERE on screen each point goes
-        //
-        //  FRAGMENT SHADER — runs once per pixel
-        //                    decides what COLOR each pixel is
-        //
-        // For a triangle: 3 vertices → vertex shader runs 3 times
-        //                 ~thousands of pixels → fragment shader runs thousands of times
-        // ============================================================
+        _renderer.DrawBar(
+            10, 70,
+            200, 20,
+            _playerHealth,
+            _playerMaxHealth,
+            new float[] { 0.2f, 0.9f, 0.3f, 1f }, // green
+            new float[] { 0.2f, 0.2f, 0.2f, 1f }  // background
+        );
 
-        // Vertex Shader: takes a position, outputs it directly to screen
-        private const string VertexShaderSource = @"
-            #version 330 core
+        _renderer.End();
 
-            // 'in' means this data comes IN from our vertex buffer (the Triangle class)
-            // location = 0 matches the layout we set up in Triangle.cs
-            layout (location = 0) in vec3 aPosition;
+        SwapBuffers();
+    }
 
-            void main()
-            {
-                // gl_Position is the built-in output — where this vertex ends up on screen
-                // vec4 is a 4D vector; the w=1.0 component is needed for 3D math (more on this later)
-                gl_Position = vec4(aPosition, 1.0);
-            }
-        ";
+    // -------------------------------------------------------
+    // Resize
+    // -------------------------------------------------------
+    protected override void OnResize(ResizeEventArgs e)
+    {
+        base.OnResize(e);
 
-        // Fragment Shader: colors every pixel of the triangle red
-        private const string FragmentShaderSource = @"
-            #version 330 core
+        GL.Viewport(0, 0, e.Width, e.Height);
+        _renderer.SetProjection(e.Width, e.Height);
+    }
 
-            // 'out' means this is the final color output for this pixel
-            out vec4 FragColor;
-
-            void main()
-            {
-                // vec4(R, G, B, Alpha) — values from 0.0 to 1.0
-                // This makes the triangle a warm orange-red
-                FragColor = vec4(0.9, 0.4, 0.2, 1.0);
-            }
-        ";
+    // -------------------------------------------------------
+    // Cleanup
+    // -------------------------------------------------------
+    protected override void OnUnload()
+    {
+        _renderer.Dispose();
+        base.OnUnload();
     }
 }
